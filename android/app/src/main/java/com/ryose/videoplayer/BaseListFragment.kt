@@ -79,6 +79,38 @@ abstract class BaseListFragment : Fragment(R.layout.fragment_list) {
         if (isResumed) (activity as? AppCompatActivity)?.supportActionBar?.subtitle = subtitle()
     }
 
+    // ---------- 画面の中の絞り込み（フォルダ・履歴タブの検索） ----------
+
+    /** 絞り込みの文字（空なら全部出す） */
+    private var filterQuery = ""
+    /** 絞り込む前の、最後に出した一覧（文字を変えたら、これから絞り込み直す） */
+    private var lastShown: (() -> Unit)? = null
+
+    /**
+     * いま出している一覧を名前で絞り込む検索を、ツールバーの [R.id.action_filter] に付ける。
+     * 動画・音楽タブの検索（ViewModel で全体を探す）と違い、いま画面にある行だけを絞り込む
+     */
+    protected fun setUpFilter(menu: android.view.Menu, hint: String) {
+        val item = menu.findItem(R.id.action_filter) ?: return
+        val searchView = item.actionView as androidx.appcompat.widget.SearchView
+        searchView.queryHint = hint
+        if (filterQuery.isNotEmpty()) {
+            item.expandActionView()
+            searchView.setQuery(filterQuery, false)
+        }
+        searchView.setOnQueryTextListener(object : androidx.appcompat.widget.SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(q: String?) = true
+            override fun onQueryTextChange(q: String?): Boolean {
+                val next = q.orEmpty().trim()
+                if (next != filterQuery) {
+                    filterQuery = next
+                    lastShown?.invoke()
+                }
+                return true
+            }
+        })
+    }
+
     /** [actionLabel] と [action] を渡すと、空のときにボタン（「再試行」など）を出す */
     protected fun showRows(
         rows: List<Row>,
@@ -86,6 +118,22 @@ abstract class BaseListFragment : Fragment(R.layout.fragment_list) {
         emptyIconRes: Int = R.drawable.ic_movie,
         actionLabel: String? = null,
         action: (() -> Unit)? = null,
+    ) {
+        lastShown = { showRows(rows, emptyMessage, emptyIconRes, actionLabel, action) }
+        if (filterQuery.isNotEmpty()) {
+            val filtered = filterRows(rows, filterQuery)
+            showRowsNow(filtered, "「$filterQuery」に一致するものはありません。", R.drawable.ic_search, null, null)
+            return
+        }
+        showRowsNow(rows, emptyMessage, emptyIconRes, actionLabel, action)
+    }
+
+    private fun showRowsNow(
+        rows: List<Row>,
+        emptyMessage: String,
+        emptyIconRes: Int,
+        actionLabel: String?,
+        action: (() -> Unit)?,
     ) {
         loading.visibility = View.GONE
         adapter.favoriteKeys = favoriteKeys()

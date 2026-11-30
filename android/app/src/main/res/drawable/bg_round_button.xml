@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 再生画面の丸いボタン（押すと少し明るくなる。テレビのリモコンで選んでいるときは青い枠） -->
+<!-- 枠の細い白い線は、暗い映像でもボタンの形が分かるように -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="oval">
-            <solid android:color="#99000000" />
+            <solid android:color="#B3000000" />
             <stroke android:width="3dp" android:color="@color/accent" />
         </shape>
     </item>
@@ -11,7 +12,9 @@
         <ripple android:color="#40FFFFFF">
             <item>
                 <shape android:shape="oval">
-                    <solid android:color="#73000000" />
+                    <!-- 明るい映像（白・黄色など）でもボタンが沈まないよう、黒を濃くした（45% → 65%。2026-11-30） -->
+                    <solid android:color="#A6000000" />
+                    <stroke android:width="1dp" android:color="#40FFFFFF" />
                 </shape>
             </item>
         </ripple>

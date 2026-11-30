@@ -140,5 +140,11 @@ class TrackMenus(
             .setPositiveButton("閉じる", null)
             .setNeutralButton("リセット") { _, _ -> apply(0) }
             .show()
+            .window?.let { w ->
+                // 字幕は画面の下に出るので、ダイアログは上の端に寄せ、後ろも暗くしない
+                // （真ん中に暗く出すと、ずらした結果の字幕が見えず、閉じては開く往復になっていた）
+                w.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            }
     }
 }

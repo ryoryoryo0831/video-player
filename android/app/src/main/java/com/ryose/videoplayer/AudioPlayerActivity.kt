@@ -129,8 +129,25 @@ class AudioPlayerActivity : AppCompatActivity() {
         findViewById<View>(R.id.rewindButton).setOnClickListener { svc?.seekBy(-AppSettings.doubleTapMs(this)) }
         findViewById<View>(R.id.forwardButton).setOnClickListener { svc?.seekBy(AppSettings.doubleTapMs(this)) }
         nextButton.setOnClickListener { svc?.next() }
-        shuffleButton.setOnClickListener { svc?.toggleShuffle() }
-        repeatButton.setOnClickListener { svc?.cycleRepeat() }
+        // アイコンの色だけでは「オフ」と「すべて」を見分けにくいので、押したら文字でも知らせる（動画の画面と同じ）
+        shuffleButton.setOnClickListener {
+            val s = svc ?: return@setOnClickListener
+            s.toggleShuffle()
+            Toast.makeText(this, if (s.shuffle) "シャッフル：オン" else "シャッフル：オフ", Toast.LENGTH_SHORT).show()
+        }
+        repeatButton.setOnClickListener {
+            val s = svc ?: return@setOnClickListener
+            s.cycleRepeat()
+            val text = when (s.repeat) {
+                PlaybackService.Repeat.OFF -> "リピート：オフ"
+                PlaybackService.Repeat.ALL -> "リピート：すべて"
+                PlaybackService.Repeat.ONE -> "リピート：1曲"
+            }
+            Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        }
+        // テレビ：開いたとき、決定キーで一時停止・再生できるように再生ボタンを選んでおく
+        // （何もしないと、いちばん上の「閉じる」が選ばれ、決定で画面が閉じてしまう）
+        if (AppSettings.isTv(this)) playButton.post { playButton.requestFocus() }
         speedButton.setOnClickListener { svc?.let { s -> PlayerDialogs.showSpeed(this, s) { render(nowPlaying.state.value) } } }
         timerButton.setOnClickListener { svc?.let { PlayerDialogs.showSleepTimer(this, it) } }
         findViewById<View>(R.id.eqButton).setOnClickListener { svc?.let { PlayerDialogs.showEqualizer(this, it) } }

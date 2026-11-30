@@ -2,6 +2,8 @@
 <!-- 明るいテーマの色（暗いテーマは values-night/colors.xml） -->
 <resources>
     <color name="accent">#2F6FE8</color>
+    <!-- 見出しの文字（明るい背景で読みやすいよう accent より少し濃い。コントラスト 4.5:1 以上） -->
+    <color name="header_text">#245BC9</color>
     <color name="bg">#F6F7F9</color>
     <color name="surface">#FFFFFF</color>
     <color name="card">#E3E6EC</color>

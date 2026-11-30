@@ -40,6 +40,20 @@ sealed class Row {
 }
 
 /** 行に表示している名前（早送りスクロールの頭文字に使う） */
+/**
+ * 名前に [query] を含む行だけにする（大文字・小文字、全角・半角を区別しない）。
+ * 見出し（「今日」など）は、絞り込むと中身と合わなくなるので外す
+ */
+fun filterRows(rows: List<Row>, query: String): List<Row> {
+    val q = normalizeForSearch(query)
+    if (q.isEmpty()) return rows
+    return rows.filter { it !is Row.Header && normalizeForSearch(rowName(it).orEmpty()).contains(q) }
+}
+
+/** 検索で比べるための形（全角英数を半角に、小文字に） */
+fun normalizeForSearch(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC).lowercase()
+
 fun rowName(row: Row?): String? = when (row) {
     is Row.Folder -> row.name
     is Row.Media -> row.item.title

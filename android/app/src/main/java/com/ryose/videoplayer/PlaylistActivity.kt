@@ -3,6 +3,7 @@ package com.ryose.videoplayer
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -25,7 +26,10 @@ class PlaylistActivity : AppCompatActivity() {
     private lateinit var vm: PlaylistViewModel
     private lateinit var adapter: MediaAdapter
     private lateinit var listView: RecyclerView
+    private lateinit var emptyView: View
     private lateinit var emptyText: TextView
+    private lateinit var loading: View
+    private lateinit var miniBar: MiniPlayerBar
     /** 行をドラッグして並べ替えている途中（途中で前の保存の一覧が届いても、ドラッグ中の行を跳ばさない） */
     private var dragging = false
 
@@ -72,7 +76,10 @@ class PlaylistActivity : AppCompatActivity() {
             return
         }
         listView = findViewById(R.id.list)
+        emptyView = findViewById(R.id.emptyView)
         emptyText = findViewById(R.id.emptyText)
+        loading = findViewById(R.id.loading)
+        miniBar = MiniPlayerBar(this)
 
         adapter = MediaAdapter(ResumeStore(this), ::onRowClick, ::onRowLongClick)
         adapter.dragListener = { touchHelper.startDrag(it) }
@@ -83,9 +90,14 @@ class PlaylistActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             // 横向きのときのカメラの切り欠き（ディスプレイカットアウト）にも重ならないように
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.updatePadding(left = bars.left, top = bars.top, right = bars.right)
-            listView.updatePadding(bottom = bars.bottom)
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
             insets
+        }
+        // 幅の広い画面（タブレットの横向き・テレビ）では、行が横に伸びすぎて読みにくいので、
+        // 最大 720dp にして真ん中に寄せる（設定画面と同じ考え方）
+        listView.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val side = ((v.width - (720 * resources.displayMetrics.density).toInt()) / 2).coerceAtLeast(0)
+            if (v.paddingLeft != side) v.post { v.updatePadding(left = side, right = side) }
         }
 
         lifecycleScope.launch {
@@ -93,6 +105,16 @@ class PlaylistActivity : AppCompatActivity() {
                 vm.state.collect(::render)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::miniBar.isInitialized) miniBar.onStart()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::miniBar.isInitialized) miniBar.onStop()
     }
 
     override fun onResume() {
@@ -109,10 +131,12 @@ class PlaylistActivity : AppCompatActivity() {
         }
         supportActionBar?.title = s.name
         supportActionBar?.subtitle = s.subtitle
+        loading.isVisible = false
         if (!dragging) adapter.rows = s.rows
-        emptyText.isVisible = s.rows.isEmpty()
+        emptyView.isVisible = s.rows.isEmpty()
         if (s.isFavorites) {
-            emptyText.text = "お気に入りはまだありません。\n\n動画や曲を長押しして\n「お気に入りに追加」を選ぶと、ここに入ります。"
+            emptyText.text = "お気に入りはまだありません。\n\n動画や曲の ︙ を押す（または長押しする）と出る\n「お気に入りに追加」から入れられます。"
+            findViewById<android.widget.ImageView>(R.id.emptyIcon).setImageResource(R.drawable.ic_star_border)
         }
         invalidateOptionsMenu()
     }

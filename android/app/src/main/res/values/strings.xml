@@ -51,7 +51,7 @@
     <string name="rename">名前を変更</string>
     <string name="delete_playlist">プレイリストを削除</string>
     <string name="reorder">並べ替え</string>
-    <string name="playlist_empty">このプレイリストは空です。\n\n「動画」「フォルダ」「履歴」の画面で動画を長押しして、「プレイリストに追加」を選んでください。</string>
+    <string name="playlist_empty">このプレイリストは空です。\n\n「動画」「音楽」「フォルダ」「履歴」の画面で、動画や曲の ︙ を押す（または長押しする）と出る「プレイリストに追加」から入れられます。</string>
 
     <!-- 全体 -->
     <string name="menu_add_to_favorites">お気に入りに追加</string>

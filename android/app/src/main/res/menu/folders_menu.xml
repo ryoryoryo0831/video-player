@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- 今いるフォルダの中を名前で絞り込む（BaseListFragment.setUpFilter） -->
+    <item
+        android:id="@+id/action_filter"
+        android:icon="@drawable/ic_search"
+        android:orderInCategory="4"
+        android:title="@string/search"
+        app:actionViewClass="androidx.appcompat.widget.SearchView"
+        app:showAsAction="ifRoom|collapseActionView" />
+
     <!-- 今いるフォルダを再生（サブフォルダの中も含めるかを選べる） -->
     <item
         android:id="@+id/action_play_folder"

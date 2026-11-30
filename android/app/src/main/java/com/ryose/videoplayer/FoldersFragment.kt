@@ -278,6 +278,7 @@ class FoldersFragment : BaseListFragment() {
     private val menuProvider = object : MenuProvider {
         override fun onCreateMenu(menu: android.view.Menu, menuInflater: android.view.MenuInflater) {
             menuInflater.inflate(R.menu.folders_menu, menu)
+            setUpFilter(menu, "このフォルダの中を名前で絞り込む")
         }
 
         override fun onPrepareMenu(menu: android.view.Menu) {

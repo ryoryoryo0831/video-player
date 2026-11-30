@@ -2,7 +2,6 @@ package com.ryose.videoplayer
 
 import android.Manifest
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -11,9 +10,6 @@ import android.provider.Settings
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -31,8 +27,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.navigation.NavigationBarView
-import coil.dispose
-import coil.load
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,19 +37,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomNav: NavigationBarView
     private var currentTab = R.id.tab_videos
 
-    // ミニプレイヤー
-    private lateinit var miniPlayer: View
-    private lateinit var miniArt: ImageView
-    private lateinit var miniTitle: TextView
-    private lateinit var miniSubtitle: TextView
-    private lateinit var miniPlay: ImageButton
-    private lateinit var miniProgress: com.google.android.material.progressindicator.LinearProgressIndicator
-    private var miniArtKey: String? = null
-    /** 最後に表示した「今再生しているもの」（再生位置は 0 にしたもの。位置のほかが変わったときだけ書き換える） */
-    private var miniShown: PlaybackService.NowPlaying? = null
-
-    /** ミニプレイヤーの状態と操作（再生サービスの「今再生しているもの」を見る） */
-    private lateinit var nowPlaying: NowPlayingViewModel
+    /** 画面の下のミニプレイヤー（プレイリスト画面と共通） */
+    private lateinit var miniBar: MiniPlayerBar
 
     // 許可の結果は各タブの onResume で確認して読み込み直す
     private val permissionLauncher =
@@ -142,29 +125,14 @@ class MainActivity : AppCompatActivity() {
         }
         showTab(currentTab)
 
-        miniPlayer = findViewById(R.id.miniPlayer)
-        miniArt = findViewById(R.id.miniArt)
-        miniTitle = findViewById(R.id.miniTitle)
-        miniSubtitle = findViewById(R.id.miniSubtitle)
-        miniPlay = findViewById(R.id.miniPlay)
-        miniProgress = findViewById(R.id.miniProgress)
-        nowPlaying = ViewModelProvider(this)[NowPlayingViewModel::class.java]
-        miniPlayer.setOnClickListener { nowPlaying.screenIntent()?.let { startActivity(it) } }
-        miniPlay.setOnClickListener { nowPlaying.togglePlay() }
-        findViewById<View>(R.id.miniNext).setOnClickListener { nowPlaying.next() }
-        findViewById<View>(R.id.miniClose).setOnClickListener { nowPlaying.stop() }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                nowPlaying.state.collect(::renderMini)
-            }
-        }
+        miniBar = MiniPlayerBar(this)
         // 新しい版が GitHub にあれば知らせる（12 時間に 1 回まで。画面を作り直したときは確かめない）
         if (savedInstanceState == null) AppUpdater.checkOnStart(this)
     }
 
     override fun onStart() {
         super.onStart()
-        nowPlaying.onScreenStart()
+        miniBar.onStart()
         // 更新のダウンロード中に画面を回した・ほかの画面から戻ったときは、進み具合の表示を引き継ぐ
         AppUpdater.attach(this)
         // 保存していたデータが読めなかったら知らせる（黙って空にすると「消えた」ように見えるので）
@@ -173,7 +141,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        nowPlaying.onScreenStop()
+        miniBar.onStop()
     }
 
     override fun onResume() {
@@ -196,65 +164,9 @@ class MainActivity : AppCompatActivity() {
         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    private fun renderMini(np: PlaybackService.NowPlaying?) {
-        if (np == null) {
-            miniPlayer.visibility = View.GONE
-            miniArtKey = null
-            miniShown = null
-            return
-        }
-        // ミニプレイヤーの上の細いバー（再生位置）
-        val len = np.lengthMs
-        miniProgress.progress = if (len > 0) (np.positionMs * 1000 / len).toInt().coerceIn(0, 1000) else 0
-        // 曲名やボタンは、位置のほかが変わったときだけ書き換える（再生位置が進むたびに描き直さない）
-        val shown = np.copy(positionMs = 0)
-        if (shown == miniShown) return
-        miniShown = shown
-        val item = np.item
-        miniPlayer.visibility = View.VISIBLE
-        miniTitle.text = np.title
-        miniSubtitle.text = np.subtitle.ifEmpty { if (item.isAudio) "" else "動画" }
-        miniSubtitle.visibility = if (miniSubtitle.text.isEmpty()) View.GONE else View.VISIBLE
-        miniPlay.setImageResource(if (np.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        // 画像は曲が変わったときだけ読み込み直す
-        val art = np.art
-        val key = item.key + (if (art != null) "#art" else "")
-        if (key != miniArtKey) {
-            miniArtKey = key
-            // 画像が無いときのアイコンは、枠いっぱいに引き伸ばさずに真ん中に出す
-            fun showIcon(res: Int) {
-                miniArt.dispose()
-                miniArt.scaleType = ImageView.ScaleType.CENTER
-                miniArt.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_muted))
-                miniArt.setImageResource(res)
-            }
-            fun showImage() {
-                miniArt.scaleType = ImageView.ScaleType.CENTER_CROP
-                miniArt.imageTintList = null
-            }
-            when {
-                art != null -> {
-                    miniArt.dispose()
-                    showImage()
-                    miniArt.setImageBitmap(art)
-                }
-                item.isAudio -> showIcon(R.drawable.ic_music_note)
-                item.isNetwork -> showIcon(R.drawable.ic_movie)
-                else -> {
-                    showIcon(R.drawable.ic_movie)
-                    miniArt.load(VideoThumb(item.path, item.uri)) {
-                        placeholder(R.drawable.ic_movie)
-                        error(R.drawable.ic_movie)
-                        listener(onSuccess = { _, _ -> showImage() })
-                    }
-                }
-            }
-        }
-    }
-
     /** 「元に戻す」のお知らせを出す位置（ミニプレイヤーか下のタブの上。タブが左にある画面ではミニプレイヤーの上だけ） */
     fun snackbarAnchor(): View? = when {
-        miniPlayer.isVisible -> miniPlayer
+        miniBar.view.isVisible -> miniBar.view
         bottomNav is com.google.android.material.bottomnavigation.BottomNavigationView && bottomNav.isVisible -> bottomNav
         else -> null
     }

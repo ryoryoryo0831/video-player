@@ -2,6 +2,7 @@
 <!-- 暗いテーマの色（値は values/colors.xml の dark_*） -->
 <resources>
     <color name="accent">@color/dark_accent</color>
+    <color name="header_text">@color/accent</color>
     <color name="bg">@color/dark_bg</color>
     <color name="surface">@color/dark_surface</color>
     <color name="card">@color/dark_card</color>

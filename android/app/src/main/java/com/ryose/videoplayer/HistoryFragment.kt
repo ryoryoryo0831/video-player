@@ -27,6 +27,7 @@ class HistoryFragment : BaseListFragment() {
         requireActivity().addMenuProvider(object : MenuProvider {
             override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
                 menuInflater.inflate(R.menu.history_menu, menu)
+                setUpFilter(menu, "履歴を名前で絞り込む")
             }
 
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
