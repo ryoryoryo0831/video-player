@@ -134,6 +134,13 @@ class PlaybackService : Service() {
             if (currentItem != null) onPlaybackError(REASON_UNREADABLE)
         }
     )
+    // 再生そのものではない裏の処理（履歴・曲の情報とジャケット・字幕）。失敗しても記録に残すだけで、
+    // 再生できている曲を「再生できない」にして次へ飛ばさない（scope と分けておく）
+    private val auxScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e ->
+            PlaybackLog.add("裏の処理で思わぬエラー（再生は続ける）：${e.javaClass.simpleName}: ${e.message}（${e.stackTrace.firstOrNull()}）")
+        }
+    )
     private val listeners = mutableListOf<Listener>()
 
     lateinit var libVLC: LibVLC
@@ -480,6 +487,7 @@ class PlaybackService : Service() {
         renderer = null
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
+        auxScope.cancel()
         runCatching { unregisterReceiver(noisyReceiver) }
         abandonFocus()
         releaseWifiLock()
@@ -763,7 +771,7 @@ class PlaybackService : Service() {
         rate = if (item.isAudio) musicRate else perVideo.speed(item.key) ?: 1f
 
         // 履歴は動画だけ（音楽を聴くと動画の履歴が押し出されてしまうので）
-        if (!item.isAudio) scope.launch(Dispatchers.IO) { history.add(item) }
+        if (!item.isAudio) auxScope.launch(Dispatchers.IO) { history.add(item) }
         LastSession.save(this, items, index, shuffle, order, autoAdvance)
         loadMeta(item, gen)
         updateSession()
@@ -1519,7 +1527,7 @@ class PlaybackService : Service() {
         if (ms <= 0 || ms == lengthMs) return
         lengthMs = ms
         // 履歴に長さを記録しておく（一覧で視聴位置のバーを出すため）
-        currentItem?.let { item -> scope.launch(Dispatchers.IO) { history.updateDuration(item.key, ms) } }
+        currentItem?.let { item -> auxScope.launch(Dispatchers.IO) { history.updateDuration(item.key, ms) } }
         updateSession()
     }
 
@@ -1591,7 +1599,7 @@ class PlaybackService : Service() {
         val manual = addedSubtitles[item.key].orEmpty().toList()
         val path = item.path
         val charset = subtitleCharsets[item.key]
-        scope.launch {
+        auxScope.launch {
             val auto = if (path == null) emptyList() else withContext(Dispatchers.IO) {
                 Subtitles.findFor(path).map { Subtitles.prepare(this@PlaybackService, it, charset) }
             }
@@ -1614,7 +1622,7 @@ class PlaybackService : Service() {
     private fun loadMeta(item: PlaylistItem, gen: Int) {
         // ネットワーク上のファイルは読み込みに時間がかかるので調べない
         if (item.isNetwork) return
-        scope.launch {
+        auxScope.launch {
             val m = withContext(Dispatchers.IO) { readMeta(item) }
             if (gen != playGeneration) return@launch
             meta = m

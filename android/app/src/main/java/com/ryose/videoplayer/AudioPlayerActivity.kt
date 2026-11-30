@@ -138,7 +138,11 @@ class AudioPlayerActivity : AppCompatActivity() {
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) timeCurrent.text = formatTime(progress.toLong())
+                if (!fromUser) return
+                timeCurrent.text = formatTime(progress.toLong())
+                // 指で動かしている最中でなければ（リモコンの左右キーなど）すぐに移動する。
+                // これが無いと、キーで動かしたつまみが次の表示の更新で元の位置に戻っていた
+                if (!userSeeking) svc?.seekTo(progress.toLong())
             }
 
             override fun onStartTrackingTouch(sb: SeekBar) {

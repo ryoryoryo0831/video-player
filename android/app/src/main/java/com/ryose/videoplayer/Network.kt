@@ -317,9 +317,15 @@ object NetworkDialogs {
             Toast.makeText(activity, "URLの形式が正しくありません", Toast.LENGTH_SHORT).show()
             return
         }
-        UrlHistory.add(activity, url)
-        val title = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: uri.host ?: url
-        activity.playItems(listOf(PlaylistItem(uri, title)), 0)
+        // 「smb://ユーザー:パスワード@…」のような URL は、パスワードを URL の履歴・再生の履歴・書き出しファイルに
+        // 平文で残さないよう、ログイン情報をサーバーの登録（暗号化して保存）に移し、URL からは外す。
+        // 再生のときは登録から渡す（ServerStore.optionsFor）。ログインのダイアログで「保存」したときと同じ扱い
+        val cred = UrlCredentials.split(url)
+        if (cred.user != null) ServerStore(activity).saveCredentials(cred.url.toUri(), cred.user, cred.password.orEmpty())
+        val safeUri = cred.url.toUri()
+        UrlHistory.add(activity, cred.url)
+        val title = safeUri.lastPathSegment?.takeIf { it.isNotBlank() } ?: safeUri.host ?: cred.url
+        activity.playItems(listOf(PlaylistItem(safeUri, title)), 0)
     }
 
     /** サーバーの登録・編集 */

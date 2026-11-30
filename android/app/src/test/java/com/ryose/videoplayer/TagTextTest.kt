@@ -29,6 +29,22 @@ class TagTextTest {
     }
 
     @Test
+    fun 発音記号やギリシャ文字の入った欧文のタグはそのまま() {
+        // 2026-11-30 にタブレットで「t詭 0N ttn」と化けていた実物（進撃の巨人のサウンドトラック）
+        assertEquals("ətˈæk 0N tάɪtn", TagText.fix("ətˈæk 0N tάɪtn"))
+        assertEquals("cóunter・attàck-mˈænkάɪnd", TagText.fix("cóunter・attàck-mˈænkάɪnd"))
+        assertEquals("ətˈæk 0N tάɪtn", TagText.fixTags(null, "ətˈæk 0N tάɪtn", null, null).title)
+    }
+
+    @Test
+    fun ShiftJISとしても読めてしまう欧文のタグはそのまま() {
+        // 「äf」（E4 66）は Shift_JIS では「臟」と読めてしまう。2026-11-30 にタブレットで「Vogel im K臟ig」と化けていた
+        assertEquals("Vogel im Käfig", TagText.fix("Vogel im Käfig"))
+        assertEquals("Mädchen", TagText.fix("Mädchen"))
+        assertEquals("Été à Paris", TagText.fix("Été à Paris"))
+    }
+
+    @Test
     fun 日本語として正しいタグはそのまま() {
         assertEquals("サンプル曲", TagText.fix("サンプル曲"))
     }

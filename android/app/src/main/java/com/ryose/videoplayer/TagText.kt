@@ -1,6 +1,7 @@
 package com.ryose.videoplayer
 
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -72,6 +73,11 @@ object TagText {
         // 欧文として読んだ文字だけで、欧文でない文字（日本語など）が混ざっていないものが対象
         if (text.none { it.code >= 0x80 } || text.any { it.code > 0xFF && toCp1252Byte(it) == null }) return text
         val bytes = toBytes(text) ?: return text
+        // Shift_JIS の化けなら、カナ（0x82・0x83 で始まる）やよく使う漢字（0x88〜0x9F）の 1 バイト目、
+        // または 0x80〜0xBF の 2 バイト目が必ず混ざる（欧文では ƒ ‚ “ – などの記号になる）。
+        // ä é ö のような欧文の文字（0xC0〜0xFF）だけなら本物の欧文なので直さない
+        // （「Vogel im Käfig」の「äf」＝ E4 66 が Shift_JIS では「臟」と読めてしまい、化けさせていた）
+        if (bytes.none { (it.toInt() and 0xFF) in 0x80..0xBF }) return text
         val decoded = decodeStrict(bytes, sjis) ?: return text
         return if (decoded.any { isJapanese(it) }) decoded else text
     }
@@ -88,7 +94,14 @@ object TagText {
     /** 0x80〜0x9F の範囲にある Windows-1252 の文字（ƒ や ‚ など）のバイト。無ければ null */
     private fun toCp1252Byte(c: Char): Int? {
         val cs = cp1252 ?: return null
-        val b = cs.encode(c.toString())
+        // Charset.encode は戻せない文字を黙って「?」にするので使わない（ə や ά が「?」になり、
+        // 「?t?æk」を Shift_JIS で読んで「t詭」と化けさせていた。2026-11-30 にタブレットで確認）。
+        // newEncoder の encode は、戻せない文字で例外になる
+        val b = try {
+            cs.newEncoder().encode(CharBuffer.wrap(c.toString()))
+        } catch (_: CharacterCodingException) {
+            return null
+        }
         return if (b.remaining() == 1) b.get().toInt() and 0xFF else null
     }
 
