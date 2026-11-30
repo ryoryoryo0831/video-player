@@ -152,13 +152,27 @@ object PlayerDialogs {
         }
 
         var listener: PlaybackService.Listener? = null
-        val sheet = ActionSheet.show(context, "キャスト", items(), subtitle = "テレビ・スピーカーで再生", onDismiss = {
+        var cleaned = false
+        // 一覧を閉じたときだけでなく、一覧を出したまま画面が閉じたとき（通知の「終了」など）にも後始末する。
+        // 閉じたときの知らせは届かないことがあり、残った listener が「誰かが見ている」扱いになって、
+        // 一時停止したまま 30 分で止まる仕組みが効かず、機器を探し続けていた
+        fun cleanUp() {
+            if (cleaned) return
+            cleaned = true
             listener?.let { svc.removeListener(it) }
             svc.stopRendererDiscovery()
-        }) ?: return
+        }
+        val sheet = ActionSheet.show(context, "キャスト", items(), subtitle = "テレビ・スピーカーで再生", onDismiss = { cleanUp() })
+            ?: return cleanUp()
         listener = object : PlaybackService.Listener {
             override fun onRenderersChanged() = sheet.update(items())
         }.also { svc.addListener(it) }
+        (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+                cleanUp()
+                runCatching { sheet.dismiss() }
+            }
+        })
     }
 
     /** 再生キュー：これから再生する順番の一覧。タップでその曲へ、︙（長押し）で並べ替え・キューから外す */

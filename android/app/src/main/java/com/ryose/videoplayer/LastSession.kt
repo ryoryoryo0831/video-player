@@ -40,10 +40,12 @@ object FileSaver {
     fun writeNow(file: File, text: String): Boolean = try {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(text)
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) throw java.io.IOException("置き換えられませんでした")
-        }
+        // 1 回で置き換える（前は「消してから名前を変える」で、2 回目の名前の変更に失敗すると、
+        // 元のファイルが消えて一時ファイルだけが残り、読み込めなくなっていた）
+        java.nio.file.Files.move(
+            tmp.toPath(), file.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+        )
         true
     } catch (e: Exception) {
         PlaybackLog.add("${file.name} を保存できませんでした（${e.javaClass.simpleName}: ${e.message}）")

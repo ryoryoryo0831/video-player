@@ -88,9 +88,16 @@ class ServerStore(context: Context) {
      * パスワードは暗号化して保存し、読み出すときに元に戻す。
      * 元に戻す処理は重いので、一度読んだらアプリを閉じるまで覚えておく（再生のたびに全部を戻さないように）
      */
-    fun all(): List<Server> = cache ?: synchronized(lock) {
+    fun all(): List<Server> = fresh() ?: synchronized(lock) {
         // 裏での先読み（preload）と同時に呼ばれても、読み込みは 1 回だけにする
-        cache ?: load()
+        fresh() ?: load()
+    }
+
+    /** 覚えている一覧。パスワードを戻せなかった一覧は、30 秒たったら読み直す */
+    private fun fresh(): List<Server>? {
+        val c = cache ?: return null
+        val r = retryAt
+        return if (r != 0L && android.os.SystemClock.elapsedRealtime() >= r) null else c
     }
 
     private fun load(): List<Server> {
@@ -119,10 +126,19 @@ class ServerStore(context: Context) {
             }
         }
         if (failed) {
-            PlaybackLog.add("NAS などのパスワードを元に戻せませんでした。保存してある暗号は消さずに残し、次に使うときにもう一度試します")
-            // 覚えずに返す（次に読むときにもう一度戻してみる）
+            // 記録は 1 回だけ（サブフォルダごとに何千回も読み直して、同じ行で記録が埋まっていた）
+            if (!failLogged) {
+                failLogged = true
+                PlaybackLog.add("NAS などのパスワードを元に戻せませんでした。保存してある暗号は消さずに残し、少し待ってからもう一度試します")
+            }
+            // しばらく（30 秒）はこの結果を使い、そのあとでもう一度戻してみる。
+            // 毎回やり直すと、フォルダを開くたびに全サーバー分の復号が画面のスレッドで走っていた
+            cache = list
+            retryAt = android.os.SystemClock.elapsedRealtime() + 30_000
             return list
         }
+        failLogged = false
+        retryAt = 0L
         // 以前のバージョンで暗号化せずに保存したパスワードがあれば、暗号化して保存し直す
         if (stored.any { it.password.isNotEmpty() && !Secrets.isEncrypted(it.password) }) save(list)
         cache = list
@@ -136,6 +152,10 @@ class ServerStore(context: Context) {
 
     private companion object {
         @Volatile var cache: List<Server>? = null
+        /** パスワードを戻せなかったときに、もう一度試す時刻（0 なら戻せている） */
+        @Volatile var retryAt = 0L
+        /** 戻せなかったことを記録に残したか（同じ行で記録を埋めないため） */
+        @Volatile var failLogged = false
         val lock = Any()
 
         /** 元に戻せなかったパスワード（id → 保存してある暗号）。保存し直すときに空で上書きしないように */

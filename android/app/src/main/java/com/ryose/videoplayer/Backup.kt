@@ -273,6 +273,8 @@ object Backup {
     /** 読み込んだあと、アプリを起動し直す（覚えている中身を読み直すため。新しいプロセスで最初の画面から開く） */
     fun restartApp(context: Context) {
         context.stopService(Intent(context, PlaybackService::class.java))
+        // まだ書いていない保存（プレイリスト・履歴など）を書き終えてから終わる（途中で切ると、その分が失われる）
+        FileSaver.flush()
         val intent = Intent(context, MainActivity::class.java)
         context.startActivity(Intent.makeRestartActivityTask(intent.component))
         Runtime.getRuntime().exit(0)
