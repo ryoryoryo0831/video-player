@@ -14,6 +14,36 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+$watch = [Diagnostics.Stopwatch]::StartNew()
+
+# ビルドが終わったら、Gradle と Kotlin の常駐プロセスを止めて、このスクリプトの出力を手放させる。
+# 常駐プロセスは呼んだ側の出力をつかんだまま残るので、出力をパイプでつなぐと、ビルドが 2 分で終わっても
+# コマンドがいつまでも終わらなかった（2026-11-30 に 15 分以上待たせた）。次のビルドの立ち上がりは数十秒遅くなる
+function Stop-Daemons {
+    & .\gradlew.bat --stop 2>&1 | Out-Null
+    Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match "KotlinCompileDaemon|kotlin-daemon" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+# 結果を 1 行で（テストの件数・失敗、Lint の結果、かかった時間）
+function Write-Summary([int]$Code) {
+    $tests = 0; $fails = 0
+    Get-ChildItem "app\build\test-results\testReleaseUnitTest\*.xml" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddSeconds(-$watch.Elapsed.TotalSeconds) } |
+        ForEach-Object {
+            $head = Get-Content $_.FullName -Encoding UTF8 -TotalCount 2 | Out-String
+            if ($head -match 'tests="(\d+)".*?failures="(\d+)" errors="(\d+)"') {
+                $tests += [int]$Matches[1]; $fails += [int]$Matches[2] + [int]$Matches[3]
+            }
+        }
+    $lint = if ($Quick) { "省略" } else {
+        $f = "app\build\reports\lint.txt"
+        if (Test-Path $f) { (Get-Content $f -Encoding UTF8 | Select-Object -Last 1) } else { "結果なし" }
+    }
+    $state = if ($Code -eq 0) { "完了" } else { "失敗" }
+    Write-Host ("==== ビルド{0}（{1:N0} 秒）・テスト {2} 件（失敗 {3}）・Lint：{4} ====" -f $state, $watch.Elapsed.TotalSeconds, $tests, $fails, $lint)
+}
 
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
@@ -43,6 +73,8 @@ if ($code -ne 0 -and (($gradleOut | Out-String) -match "別のプロセスが使
     & .\gradlew.bat @tasks
     $code = $LASTEXITCODE
 }
+Stop-Daemons
+Write-Summary $code
 $ErrorActionPreference = "Stop"
 if ($code -ne 0) { throw "ビルドに失敗しました" }
 
