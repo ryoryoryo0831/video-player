@@ -811,10 +811,23 @@ class PlaybackService : Service() {
     /** VLC に渡した時刻（再生の記録に、開いてからの時間を残すため） */
     private var openedAt = 0L
 
+    /** 開いてから最初の「再生」が来たか（記録で、開くまでの時間とトラックのまとめを残すのは最初の 1 回だけ） */
+    private var playedSinceOpen = false
+
+    /** 開いたものの再生の統計（コマ落ちなど）を、まだ記録に残していないか */
+    private var statsPending = false
+
+    /** 今の曲・動画をハードウェアでデコードしているか（記録用） */
+    private var hwDecoding = false
+
     /** 準備ができた曲・動画を VLC に渡して再生を始める */
     private fun startMedia(item: PlaylistItem, gen: Int, source: Source) {
         preparing = false
+        // 前の曲・動画の統計を、新しいものに置き換える前に残す（次へ進んだ・選び直したとき）
+        logPlaybackStats()
         openedAt = android.os.SystemClock.elapsedRealtime()
+        playedSinceOpen = false
+        handler.removeCallbacks(trackSummaryTask)
         val startMs = preparingStart
         val paused = preparingPaused
         val media = try {
@@ -838,6 +851,7 @@ class PlaybackService : Service() {
             return
         }
         val hw = hwDecodingFor(item)
+        hwDecoding = hw
         media.setHWDecoderEnabled(hw, false)
         PlaybackLog.add("開く：${item.title}（${if (item.isNetwork) "ネットワーク" else "端末"}、${if (hw) "ハードウェア" else "ソフトウェア"}デコード、${PlaybackLog.time(startMs)} から${if (paused) "、一時停止" else ""}）")
         // MPEG-2・AVCHD などのインターレースの映像は、ハードウェアデコードの「画面に直接描く」モードだと
@@ -1027,6 +1041,8 @@ class PlaybackService : Service() {
     /** 再生を終了して通知も消す（[byUser] は、わざと終わらせたか。しばらく放っておいて終わったときは false） */
     fun stopPlayback(byUser: Boolean = true) {
         if (currentItem != null) PlaybackLog.add(if (byUser) "再生を終える" else "一時停止のまま時間がたったので終える")
+        logPlaybackStats()
+        handler.removeCallbacks(trackSummaryTask)
         savePosition()
         if (byUser && currentItem != null) LastSession.markStopped(this)
         // 準備中の曲・動画があれば、その結果は使わない
@@ -1565,18 +1581,123 @@ class PlaybackService : Service() {
             IMedia.Track.Type.Text -> "字幕"
             else -> "その他"
         }
+        val position = PlaybackLog.time(runCatching { player.time }.getOrDefault(0))
         val text = when (e.type) {
-            MediaPlayer.Event.Playing -> "再生（開いてから ${android.os.SystemClock.elapsedRealtime() - openedAt} ms）"
-            MediaPlayer.Event.Paused -> "一時停止（${PlaybackLog.time(runCatching { player.time }.getOrDefault(0))}）"
+            MediaPlayer.Event.Playing ->
+                if (!playedSinceOpen && !preparing) {
+                    playedSinceOpen = true
+                    statsPending = true
+                    // トラックの情報（コーデック・解像度など）は、すべてそろうまで少し待ってからまとめて残す
+                    handler.removeCallbacks(trackSummaryTask)
+                    handler.postDelayed(trackSummaryTask, TRACK_SUMMARY_DELAY_MS)
+                    "再生（開いてから ${android.os.SystemClock.elapsedRealtime() - openedAt} ms）"
+                } else {
+                    "再生（$position から）"
+                }
+            MediaPlayer.Event.Paused -> "一時停止（$position）"
             MediaPlayer.Event.EndReached -> "最後まで再生した"
-            MediaPlayer.Event.EncounteredError -> "VLC のエラー"
+            MediaPlayer.Event.EncounteredError -> {
+                // VLC はエラーの理由を Java 側に渡さない（libVLC 3 には記録を受け取る口が無い）ので、そのときの状況を残す
+                val item = currentItem
+                "VLC のエラー：${item?.title}（$position・" +
+                    "${if (item?.isNetwork == true) "ネットワーク" else "端末"}・" +
+                    "${if (hwDecoding) "ハードウェア" else "ソフトウェア"}デコード・" +
+                    "形式 ${(item?.path ?: item?.uri?.lastPathSegment)?.substringAfterLast('.', "不明") ?: "不明"}・" +
+                    "${if (playedSinceOpen) "再生の途中" else "再生が始まる前"}）"
+            }
             MediaPlayer.Event.ESAdded -> "トラックが増えた：${kind(e.esChangedType)} ${e.esChangedID}（開いてから ${android.os.SystemClock.elapsedRealtime() - openedAt} ms）"
-            MediaPlayer.Event.ESDeleted -> "トラックが消えた：${kind(e.esChangedType)} ${e.esChangedID}"
-            MediaPlayer.Event.ESSelected -> "トラックが選ばれた：${kind(e.esChangedType)} ${e.esChangedID}"
+            // 開いた直後に、前のものの片付けとしてすべての種類で「-1（なし）」が届く。毎回 10 行ほどになり記録が埋まるので残さない
+            // （再生が始まってからの「映像 -1」は、画面を離れて映像を止めたことを表すので残す）
+            MediaPlayer.Event.ESDeleted ->
+                if (e.esChangedID == -1) return else "トラックが消えた：${kind(e.esChangedType)} ${e.esChangedID}"
+            MediaPlayer.Event.ESSelected ->
+                if (e.esChangedID == -1 && !playedSinceOpen) return
+                else "トラックが選ばれた：${kind(e.esChangedType)} ${e.esChangedID}"
             else -> return
         }
         // 準備中（前の曲・動画が残っている）の知らせは、そうと分かるように
         PlaybackLog.add(if (preparing) "（準備中）$text" else text)
+        if (!preparing && (e.type == MediaPlayer.Event.EndReached || e.type == MediaPlayer.Event.EncounteredError)) {
+            logPlaybackStats()
+        }
+    }
+
+    private val trackSummaryTask = Runnable { logTrackSummary() }
+
+    /**
+     * 開いた曲・動画のトラックを 1 行にまとめて残す（コーデック・解像度・fps・チャンネル・言語）。
+     * 例：「トラック：映像 h264 1920x1080 23.976fps＊／音声 mp4a 2ch 48kHz ja＊」（＊は選ばれているもの）
+     */
+    private fun logTrackSummary() {
+        if (currentItem == null || preparing) return
+        val media = player.media ?: return
+        try {
+            val selected = setOf(player.videoTrack, player.audioTrack, player.spuTrack)
+            val parts = (0 until media.trackCount).mapNotNull { media.getTrack(it) }.map { t ->
+                buildString {
+                    append(
+                        when (t) {
+                            is IMedia.VideoTrack -> "映像"
+                            is IMedia.AudioTrack -> "音声"
+                            else -> if (t.type == IMedia.Track.Type.Text) "字幕" else "その他"
+                        },
+                    )
+                    t.codec?.trim()?.takeIf { it.isNotEmpty() }?.let { append(' ').append(it) }
+                    when (t) {
+                        is IMedia.VideoTrack -> {
+                            if (t.width > 0) append(' ').append(t.width).append('x').append(t.height)
+                            if (t.frameRateNum > 0 && t.frameRateDen > 0) {
+                                append(' ').append(String.format(java.util.Locale.US, "%.3f", t.frameRateNum.toDouble() / t.frameRateDen)
+                                    .trimEnd('0').trimEnd('.')).append("fps")
+                            }
+                        }
+                        is IMedia.AudioTrack -> {
+                            if (t.channels > 0) append(' ').append(t.channels).append("ch")
+                            if (t.rate > 0) append(' ').append(t.rate / 1000.0).append("kHz")
+                        }
+                    }
+                    if (t.bitrate > 0) append(' ').append(t.bitrate / 1000).append("kbps")
+                    t.language?.trim()?.takeIf { it.isNotEmpty() }?.let { append(' ').append(it) }
+                    t.description?.trim()?.takeIf { it.isNotEmpty() }?.let { append("「").append(it).append("」") }
+                    if (t.id in selected) append('＊')
+                }
+            }
+            if (parts.isNotEmpty()) PlaybackLog.add("トラック：" + parts.joinToString("／"))
+        } catch (e: Exception) {
+            PlaybackLog.add("トラックの情報を読めなかった（${e.javaClass.simpleName}）")
+        } finally {
+            media.release()
+        }
+    }
+
+    /**
+     * 開いていた曲・動画の再生の統計を 1 行で残す（終わった・止めた・次へ進んだとき）。
+     * 映像のコマ落ち・音の欠け・壊れたデータの数で、カクつきや音切れが起きていたかが分かる
+     */
+    private fun logPlaybackStats() {
+        if (!statsPending) return
+        statsPending = false
+        val media = player.media ?: return
+        try {
+            val s = media.stats ?: return
+            if (s.decodedVideo <= 0 && s.decodedAudio <= 0) return
+            PlaybackLog.add(
+                buildString {
+                    append("再生の統計：")
+                    if (s.decodedVideo > 0) {
+                        append("映像 表示 ").append(s.displayedPictures).append("・落ちた ").append(s.lostPictures).append(" コマ／")
+                    }
+                    append("音声 再生 ").append(s.playedAbuffers).append("・欠けた ").append(s.lostAbuffers)
+                    append("／壊れたデータ ").append(s.demuxCorrupted).append("・途切れ ").append(s.demuxDiscontinuity)
+                    // VLC の数は 32 ビットなので、2 GB を超えると負の数になる。そのときは出さない
+                    if (s.readBytes > 0) append("／読んだ量 ").append(s.readBytes / (1024 * 1024)).append(" MB")
+                },
+            )
+        } catch (e: Exception) {
+            PlaybackLog.add("再生の統計を読めなかった（${e.javaClass.simpleName}）")
+        } finally {
+            media.release()
+        }
     }
 
     // ---------- 字幕 ----------
@@ -1916,6 +2037,8 @@ class PlaybackService : Service() {
 
         /** 次の曲・動画を始める前に、古い MediaPlayer が止まるのを待つ長さ */
         private const val RETIRE_WAIT_MS = 1500L
+        /** 再生が始まってから、トラックのまとめを記録に残すまで待つ長さ（音声・字幕のトラックが出そろうのを待つ） */
+        private const val TRACK_SUMMARY_DELAY_MS = 1500L
         const val EXTRA_FROM_SESSION = "from_session"
         /** startForegroundService で起こしたことを表す（すぐに常駐を始める必要がある） */
         const val EXTRA_FOREGROUND = "foreground"

@@ -41,6 +41,11 @@ class App : Application(), ImageLoaderFactory {
         CrashLog.install(this)
         // 再生の記録（設定の「再生の記録」で見られる）
         PlaybackLog.init(this)
+        // どこからが今の版の記録かを分かるように、起動のたびに版と端末を残す
+        PlaybackLog.add(
+            "アプリを起動：Orbit ${AppUpdater.versionName(this)}（${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}・" +
+                "Android ${android.os.Build.VERSION.RELEASE}）",
+        )
         AppSettings.applyTheme(this)
         // 古いデータの片付け（起動を遅くしないように裏で。最初の一覧を出す・VLC を用意するのと CPU を取り合わないよう、少し後で）
         CoroutineScope(Dispatchers.IO).launch {

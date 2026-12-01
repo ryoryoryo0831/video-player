@@ -1502,7 +1502,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun enterPip() {
-        if (hasPip) runCatching { enterPictureInPictureMode(pipParams()) }
+        if (hasPip) {
+            runCatching { enterPictureInPictureMode(pipParams()) }
+                .onFailure { PlaybackLog.add("OS の小窓（PiP）にできなかった（${it.javaClass.simpleName}: ${it.message}）") }
+        }
     }
 
     override fun onUserLeaveHint() {

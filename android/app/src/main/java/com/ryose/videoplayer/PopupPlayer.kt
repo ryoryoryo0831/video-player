@@ -177,7 +177,8 @@ class PopupPlayer(private val service: PlaybackService) : PlaybackService.Listen
         }
         try {
             wm.addView(view, params)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            PlaybackLog.add("自由な小窓を出せなかった（${e.javaClass.simpleName}: ${e.message}）")
             return false
         }
         root = view
@@ -293,7 +294,8 @@ class PopupPlayer(private val service: PlaybackService) : PlaybackService.Listen
     private fun expand() {
         try {
             service.startActivity(service.screenIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            PlaybackLog.add("小窓から全画面に戻れなかった（${e.javaClass.simpleName}: ${e.message}）")
             dismiss()
         }
     }

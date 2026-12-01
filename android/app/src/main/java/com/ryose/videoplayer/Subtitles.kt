@@ -93,7 +93,9 @@ object Subtitles {
             val converted = if (charset != null) String(bytes, charsetOrFallback(charset)).toByteArray(Charsets.UTF_8)
             else toUtf8IfNeeded(bytes) ?: return file
             writeCache(context, file.path, file.name, converted)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // 変換できなければ元のファイルのまま渡す（文字化けの手がかりに残す）
+            PlaybackLog.add("字幕の文字コードを変換できなかった：${file.name}（${e.javaClass.simpleName}: ${e.message}）")
             file
         }
     }

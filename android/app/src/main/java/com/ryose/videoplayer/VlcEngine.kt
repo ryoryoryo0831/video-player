@@ -51,8 +51,9 @@ object VlcEngine {
         val old = instance
         val created = try {
             LibVLC(context.applicationContext, ArrayList(options))
-        } catch (_: Exception) {
-            // 万一オプションが受け付けられなかった場合は、基本のオプションだけで作る
+        } catch (e: Exception) {
+            // 万一オプションが受け付けられなかった場合は、基本のオプションだけで作る（設定の一部が効かなくなるので記録に残す）
+            PlaybackLog.add("VLC が設定を受け付けなかったので、基本の設定で動かす（${e.javaClass.simpleName}: ${e.message}）：${options.joinToString(" ")}")
             LibVLC(context.applicationContext, ArrayList(AppSettings.BASE_VLC_OPTIONS))
         }
         instance = created
