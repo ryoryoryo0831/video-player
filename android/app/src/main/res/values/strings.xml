@@ -77,6 +77,7 @@
     <string name="player_loading">読み込み中</string>
     <string name="player_error_title">再生できませんでした</string>
     <string name="player_retry">再試行</string>
+    <string name="player_share_log">記録を送る</string>
     <string name="player_restart">最初から再生</string>
     <string name="player_now_playing">再生中</string>
     <string name="player_time_zero" translatable="false">0:00</string>

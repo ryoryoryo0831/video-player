@@ -76,7 +76,8 @@ object PlaybackLogScreen {
         Toast.makeText(context, "コピーしました", Toast.LENGTH_SHORT).show()
     }
 
-    private fun share(context: Context) {
+    /** 新しい [SHARE_LINES] 行を、選んだアプリに渡す（再生画面のエラーの「記録を送る」からも使う） */
+    fun share(context: Context) {
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Orbit の再生の記録")

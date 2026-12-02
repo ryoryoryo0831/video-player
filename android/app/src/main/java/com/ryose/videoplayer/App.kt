@@ -46,6 +46,8 @@ class App : Application(), ImageLoaderFactory {
             "アプリを起動：Orbit ${AppUpdater.versionName(this)}（${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}・" +
                 "Android ${android.os.Build.VERSION.RELEASE}）",
         )
+        // 開いた画面・画面が止まった時間・前回落ちていたことも、再生の記録に残す
+        AppWatch.install(this)
         AppSettings.applyTheme(this)
         // 古いデータの片付け（起動を遅くしないように裏で。最初の一覧を出す・VLC を用意するのと CPU を取り合わないよう、少し後で）
         CoroutineScope(Dispatchers.IO).launch {

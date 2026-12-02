@@ -340,6 +340,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         // 閉じると onStop で再生も終わる
         findViewById<View>(R.id.errorClose).setOnClickListener { finish() }
+        // 送るアプリを選ぶ画面に移っても、小窓にならないように
+        findViewById<View>(R.id.errorShareLog).setOnClickListener { openInnerScreen { PlaybackLogScreen.share(this) } }
         thumbs = SeekThumbnails(applicationContext)
         collectSeekPreviews()
         restartButton.setOnClickListener {

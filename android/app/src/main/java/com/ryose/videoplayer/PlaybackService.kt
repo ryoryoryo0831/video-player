@@ -949,7 +949,10 @@ class PlaybackService : Service() {
         if (isPlaying) pause() else play()
     }
 
-    fun play() {
+    /** [why] は記録に書く、ユーザーの操作でないときの理由（電話が終わった など） */
+    fun play(why: String? = null) {
+        // 再生したこと自体は VLC の知らせ（onPlayerEvent の「再生（… から）」）で残るので、ここでは理由だけ
+        if (why != null && currentItem != null) PlaybackLog.add("再生する理由：$why")
         when {
             currentItem == null -> {}
             // 再生できなかった曲・動画は、開き直してもう一度試す
@@ -963,7 +966,10 @@ class PlaybackService : Service() {
         }
     }
 
-    fun pause() {
+    /** [why] は記録に書く、ユーザーの操作でないときの理由（イヤホンが外れた など） */
+    fun pause(why: String? = null) {
+        // 止めたこと自体は VLC の知らせ（onPlayerEvent の「一時停止（…）」）で残るので、ここでは理由だけ
+        if (why != null && currentItem != null) PlaybackLog.add("一時停止する理由：$why")
         if (preparing) {
             preparingPaused = true
             publishNowPlaying()
@@ -986,14 +992,33 @@ class PlaybackService : Service() {
             publishNowPlaying()
             return
         }
+        val from = player.time.coerceAtLeast(0)
         player.setTime(ms.coerceIn(0, max))
+        noteSeek(from, ms.coerceIn(0, max))
         updateSession()
+    }
+
+    /** シークの記録：つまみを動かしている間の細かい動きは書かず、止まってから「どこからどこへ」を 1 行で */
+    private var seekFrom: Long? = null
+    private var seekTarget = 0L
+    private val seekLogTask = Runnable {
+        val from = seekFrom ?: return@Runnable
+        seekFrom = null
+        PlaybackLog.add("シーク：${PlaybackLog.time(from)} → ${PlaybackLog.time(seekTarget)}")
+    }
+
+    private fun noteSeek(from: Long, target: Long) {
+        if (seekFrom == null) seekFrom = from
+        seekTarget = target
+        handler.removeCallbacks(seekLogTask)
+        handler.postDelayed(seekLogTask, SEEK_LOG_DELAY_MS)
     }
 
     fun seekBy(deltaMs: Long) = seekTo(reloadPosition() + deltaMs)
 
     /** 再生速度を変える。[remember] が false（長押しの 2 倍速）のときは、動画ごとの速度として覚えない */
     fun setPlaybackRate(r: Float, remember: Boolean = true) {
+        if (r != rate) PlaybackLog.add("速度：${formatRate(rate)} → ${formatRate(r)}" + if (remember) "" else "（長押しの間だけ）")
         rate = r
         player.rate = r
         if (remember) currentItem?.let { item -> if (item.isAudio) musicRate = r else perVideo.setSpeed(item.key, r) }
@@ -1130,18 +1155,21 @@ class PlaybackService : Service() {
     fun hasNext() = QueueRules.hasNext(order, orderPos, repeat, items.size)
 
     fun next() {
+        PlaybackLog.add("次へ")
         val step = QueueRules.next(order, orderPos, index, items.size, repeat, shuffle) ?: return
         order = step.order
         playAt(step.orderPos)
     }
 
     fun previous() {
+        PlaybackLog.add("前へ")
         val pos = QueueRules.previous(order, orderPos, player.time, repeat)
         if (pos == null) seekTo(0) else playAt(pos)
     }
 
     fun toggleShuffle() {
         shuffle = !shuffle
+        PlaybackLog.add("シャッフル：${if (shuffle) "オン" else "オフ"}")
         buildOrder()
         dispatch { it.onModesChanged() }
     }
@@ -1149,6 +1177,7 @@ class PlaybackService : Service() {
     fun cycleRepeat() {
         repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]
         prefs().edit { putString("repeat", repeat.name) }
+        PlaybackLog.add("くり返し：$repeat")
         dispatch { it.onModesChanged() }
     }
 
@@ -1407,7 +1436,7 @@ class PlaybackService : Service() {
 
     // ---------- スリープタイマー（SleepTimer.kt） ----------
 
-    private val sleep = SleepTimer(handler, onExpired = { pause() }, onChanged = { dispatch { it.onModesChanged() } })
+    private val sleep = SleepTimer(handler, onExpired = { pause("スリープタイマー") }, onChanged = { dispatch { it.onModesChanged() } })
 
     fun setSleepTimer(minutes: Int) = sleep.set(minutes)
 
@@ -1806,21 +1835,21 @@ class PlaybackService : Service() {
                 when (change) {
                     AudioManager.AUDIOFOCUS_LOSS -> {
                         hasFocus = false
-                        pause()
+                        pause("ほかのアプリが音を使い始めた")
                     }
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                         // 通話中にうっかり再生しても、もう一度フォーカスを求めて断られるようにする
                         hasFocus = false
                         if (isPlaying) {
                             pausedByFocus = true
-                            pause()
+                            pause("電話などで一時的に")
                         }
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> {
                         hasFocus = true
                         if (pausedByFocus) {
                             pausedByFocus = false
-                            play()
+                            play("電話などが終わった")
                         }
                     }
                 }
@@ -1860,7 +1889,7 @@ class PlaybackService : Service() {
     /** イヤホンが抜けたら一時停止 */
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause("イヤホン・Bluetooth が外れた")
         }
     }
 
@@ -2039,6 +2068,8 @@ class PlaybackService : Service() {
         private const val RETIRE_WAIT_MS = 1500L
         /** 再生が始まってから、トラックのまとめを記録に残すまで待つ長さ（音声・字幕のトラックが出そろうのを待つ） */
         private const val TRACK_SUMMARY_DELAY_MS = 1500L
+        /** シークがこれだけ止まったら、記録に 1 行書く */
+        private const val SEEK_LOG_DELAY_MS = 1500L
         const val EXTRA_FROM_SESSION = "from_session"
         /** startForegroundService で起こしたことを表す（すぐに常駐を始める必要がある） */
         const val EXTRA_FOREGROUND = "foreground"
