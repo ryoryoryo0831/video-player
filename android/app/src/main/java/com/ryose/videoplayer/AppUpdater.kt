@@ -39,13 +39,13 @@ import java.net.URL
  * 同じ鍵で署名してあるので上書きでき、お気に入りや設定は消えない。どの版にするかの判断は UpdateRules
  */
 object AppUpdater {
-    private const val LATEST_URL = "https://api.github.com/repos/ryoryoryo0831/Orbit/releases/latest"
+    private const val LATEST_URL = "https://api.github.com/repos/ryoryoryo0831/video-player/releases/latest"
 
     /**
      * お試し版も調べるときの一覧。GitHub の並びは新しい順とは限らない（1.0.141 は 13 番目に来た）ので、
      * 1 ページ 100 件で、最後のページ（[LIST_MAX_PAGES] ページまで）までめくって全部から選ぶ。iPhone 版も混ざる
      */
-    private const val LIST_URL = "https://api.github.com/repos/ryoryoryo0831/Orbit/releases?per_page=100&page="
+    private const val LIST_URL = "https://api.github.com/repos/ryoryoryo0831/video-player/releases?per_page=100&page="
     private const val LIST_MAX_PAGES = 5
 
     /** 起動したとき：12 時間に 1 回まで確かめ、新しい版があれば知らせる（無ければ何も出さない） */

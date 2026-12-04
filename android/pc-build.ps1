@@ -52,7 +52,7 @@ $signing = Join-Path $PSScriptRoot "..\signing"
 $env:KEYSTORE_FILE = (Resolve-Path (Join-Path $signing "release.p12")).Path
 $env:KEYSTORE_PASSWORD = (Get-Content (Join-Path $signing "password.txt") -Raw).Trim()
 
-$n = gh run list --repo ryoryoryo0831/Orbit --workflow android.yml --limit 1 --json number -q ".[0].number"
+$n = gh run list --repo ryoryoryo0831/video-player --workflow android.yml --limit 1 --json number -q ".[0].number"
 if (-not $n) { throw "GitHub のビルド番号を取れませんでした（gh にログインしているか確かめてください）" }
 $env:GITHUB_RUN_NUMBER = $n
 $env:ORBIT_VERSION_SUFFIX = "-pc"
