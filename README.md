@@ -5,7 +5,7 @@ VLC for Android の代わりに、家族で使うための動画・音楽プレ�
 | フォルダ | 中身 |
 |---|---|
 | `android/` | Android 版（Kotlin ＋ libVLC：VLC と同じ再生エンジン）。スマホ・タブレット・Android TV / Fire TV |
-| `docs/` | 引き継ぎメモ（`引き継ぎ.md`）、これまでの記録 |
+| `docs/` | 引き継ぎメモ（入口の `引き継ぎ.md` と目録）、棚（約束・手引き・状態）、記録（月ごと） |
 | `.github/workflows/` | ビルドと公開（GitHub Actions） |
 | `index.html` | 最初に作ったブラウザ版の試作（ダブルクリックで開くだけで使えます。今は手を入れていません） |
 
