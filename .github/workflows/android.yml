@@ -87,3 +87,23 @@ jobs:
           files: Orbit-*.apk
           prerelease: true
           make_latest: false
+
+      # Releases は新しい 5 件と latest（家族の端末が見ている版）だけ残す。タグは残すので、ソースにはいつでも戻れる
+      # （Image Viewer と同じやり方。2026-12-04 から。古い APK の写しは取らない＝ユーザーの判断）
+      - name: 古い Release を消す（新しい 5 件と latest を残す）
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: 5
+        run: |
+          list=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt,isLatest)
+          old=$(echo "$list" | jq -r --argjson keep "$KEEP" \
+            'sort_by(.createdAt) | reverse | .[$keep:] | .[] | select(.isLatest | not) | .tagName')
+          if [ -z "$old" ]; then echo "消すものはありません"; exit 0; fi
+          for t in $old; do
+            if gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes; then
+              echo "消した：$t（タグは残す）"
+            else
+              echo "::warning::$t を消せませんでした"
+            fi
+          done
