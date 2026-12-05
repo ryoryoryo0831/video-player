@@ -210,8 +210,29 @@ class FoldersViewModel(app: Application, private val saved: SavedStateHandle) : 
             }
             load()
         } else {
-            push(Loc.Net(entry.uri, entry.title))
+            // ネットワークのフォルダも、サーバーからの道順を積む（上の場所の表示に途中の階層を出す）
+            val chain = NetPathRules.chain(entry.uri.toString(), entry.title, netBaseFor(entry.uri))
+            if (chain == null) {
+                push(Loc.Net(entry.uri, entry.title))
+            } else {
+                stack = chain.map { Loc.Net(it.uri.toUri(), it.title) }
+                load()
+            }
         }
+    }
+
+    /** お気に入りのフォルダが入っている、登録したサーバー（なければ見つかったサーバー）。道順の始まりにする */
+    private fun netBaseFor(uri: Uri): NetPathRules.Step? {
+        val s = uri.toString()
+        ServerStore(context).all()
+            .filter { it.scheme == uri.scheme && it.host.equals(uri.host, ignoreCase = true) }
+            .map { NetPathRules.Step(it.uri.toString(), it.name) }
+            .filter { s.startsWith(it.uri.trimEnd('/') + "/") || s.trimEnd('/') == it.uri.trimEnd('/') }
+            .maxByOrNull { it.uri.length }
+            ?.let { return it }
+        return discovered.entries
+            .firstOrNull { (key, _) -> key.toUri().let { it.scheme == uri.scheme && it.host.equals(uri.host, ignoreCase = true) } }
+            ?.let { (key, row) -> NetPathRules.Step(key, row.name) }
     }
 
     /** お気に入りに追加・削除する。追加したら true と、「元に戻す」で使う変える前の一覧を返す */
