@@ -37,6 +37,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1749,7 +1750,9 @@ class PlaybackService : Service() {
         val manual = addedSubtitles[item.key].orEmpty().toList()
         val path = item.path
         val charset = subtitleCharsets[item.key]
-        auxScope.launch {
+        // 前の動画の NAS の字幕をまだ探し・写していたら取りやめる（テレビで「次へ」を続けて押したときに積み重ならないように）
+        netSubtitleJob?.cancel()
+        netSubtitleJob = auxScope.launch {
             val auto = if (path == null) emptyList() else withContext(Dispatchers.IO) {
                 Subtitles.findFor(path).map { Subtitles.prepare(this@PlaybackService, it, charset) }
             }
@@ -1760,6 +1763,9 @@ class PlaybackService : Service() {
             if (path == null) loadNetSubtitles(item, gen, charset, selectFirst = manual.isEmpty())
         }
     }
+
+    /** 字幕を渡す処理（NAS の字幕を探し・写すのに時間がかかるので、次の動画を開いたら取りやめる） */
+    private var netSubtitleJob: Job? = null
 
     /** NAS の動画で、同じ名前の字幕が見つかったか（「文字化けを直す」を出すため） */
     private val netSubtitleFound = mutableSetOf<String>()

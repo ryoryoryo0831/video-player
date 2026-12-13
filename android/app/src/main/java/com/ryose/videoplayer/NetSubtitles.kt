@@ -6,7 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
@@ -101,64 +104,77 @@ object NetSubtitles {
     /** アプリを起動してから写した字幕（URL → 写した先）。開き直したとき（文字コードを選び直したなど）は写し直さない */
     private val copied = mutableMapOf<String, File>()
 
+    /**
+     * 写すのは 1 つずつ（自動の読み込みと手で選んだものが同じ字幕を同時に写すと、同じファイルに書き合って壊れるため。
+     * テレビで VLC がいくつも同時に動かないようにもなる）
+     */
+    private val copyLock = Mutex()
+
     /** 写したことがあればそれを、無ければ写す */
-    private suspend fun cachedOrCopy(context: Context, folder: Uri, entry: Entry, options: List<String>): File? {
+    private suspend fun cachedOrCopy(context: Context, folder: Uri, entry: Entry, options: List<String>): File? = copyLock.withLock {
         val key = entry.uri.toString()
-        copied[key]?.takeIf { it.isFile && it.length() > 0 }?.let { return it }
+        copied[key]?.takeIf { it.isFile && it.length() > 0 }?.let { return@withLock it }
         val out = File(cacheDirFor(context, folder), safeName(entry.name))
-        return copy(context, entry.uri, out, options)?.also { copied[key] = it }
+        copy(context, entry.uri, out, options)?.also { copied[key] = it }
     }
 
     /**
      * VLC の「そのまま書き出す」働き（demux dump。libVLC の Dumper と同じ）で [uri] を [out] に写す。
      * Dumper はログイン情報を渡せないので、同じことをここで行う。写すあいだだけ別の LibVLC を作る
-     * （再生中の LibVLC の設定を変えないように）
+     * （再生中の LibVLC の設定を変えないように）。メインスレッドから呼ぶ
      */
-    private suspend fun copy(context: Context, uri: Uri, out: File, options: List<String>): File? = suspendCancellableCoroutine { cont ->
-        val handler = Handler(Looper.getMainLooper())
-        out.parentFile?.mkdirs()
-        out.delete()
-        val lib: LibVLC
-        val player: MediaPlayer
-        try {
-            lib = LibVLC(
-                context.applicationContext,
-                arrayListOf("--demux", "dump", "--demuxdump-file", out.path, "--no-video", "--no-audio", "--no-spu"),
-            )
+    private suspend fun copy(context: Context, uri: Uri, out: File, options: List<String>): File? {
+        // LibVLC を作るのは重い（部品の読み込み）ので裏のスレッドで。途中で取りやめても作ったものは必ず片付ける
+        val lib = withContext(NonCancellable + Dispatchers.IO) {
+            out.parentFile?.mkdirs()
+            out.delete()
+            try {
+                LibVLC(
+                    context.applicationContext,
+                    arrayListOf("--demux", "dump", "--demuxdump-file", out.path, "--no-video", "--no-audio", "--no-spu"),
+                )
+            } catch (e: Exception) {
+                PlaybackLog.add("NAS の字幕を写す準備ができなかった：${nameOf(uri)}（${e.javaClass.simpleName}: ${e.message}）")
+                null
+            }
+        } ?: return null
+        val player = try {
             val media = Media(lib, uri)
             options.forEach { media.addOption(it) }
-            player = MediaPlayer(media)
-            media.release()
+            MediaPlayer(media).also { media.release() }
         } catch (e: Exception) {
             PlaybackLog.add("NAS の字幕を写す準備ができなかった：${nameOf(uri)}（${e.javaClass.simpleName}: ${e.message}）")
-            cont.resume(null)
-            return@suspendCancellableCoroutine
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { lib.release() } }
+            return null
         }
-        var done = false
-        fun finish(ok: Boolean, why: String?) {
-            if (done) return
-            done = true
+        val handler = Handler(Looper.getMainLooper())
+        val why: String? = try {
+            suspendCancellableCoroutine { cont ->
+                fun finish(why: String?) {
+                    if (cont.isActive) cont.resume(why)
+                }
+                player.setEventListener { e ->
+                    when (e.type) {
+                        MediaPlayer.Event.EndReached -> finish(null)
+                        MediaPlayer.Event.EncounteredError -> finish("VLC のエラー")
+                    }
+                }
+                handler.postDelayed({ finish("時間切れ") }, COPY_TIMEOUT_MS)
+                player.play()
+            }
+        } finally {
             handler.removeCallbacksAndMessages(null)
             player.setEventListener(null)
-            // 片付けは裏のスレッドで（止める処理で画面が止まらないように）
-            Thread {
+            // 止めて片付けてから（書き出したファイルが閉じられてから）中身を見る。止める処理で画面が止まらないように裏のスレッドで
+            withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { player.stop() }
                 runCatching { player.release() }
                 runCatching { lib.release() }
-            }.start()
-            val file = out.takeIf { ok && it.isFile && it.length() > 0 }
-            if (file == null) PlaybackLog.add("NAS の字幕を写せなかった：${nameOf(uri)}（${why ?: "空のファイル"}）")
-            if (cont.isActive) cont.resume(file)
-        }
-        player.setEventListener { e ->
-            when (e.type) {
-                MediaPlayer.Event.EndReached -> finish(true, null)
-                MediaPlayer.Event.EncounteredError -> finish(false, "VLC のエラー")
             }
         }
-        handler.postDelayed({ finish(false, "時間切れ") }, COPY_TIMEOUT_MS)
-        cont.invokeOnCancellation { handler.post { finish(false, "取りやめ") } }
-        player.play()
+        val file = out.takeIf { why == null && it.isFile && it.length() > 0 }
+        if (file == null) PlaybackLog.add("NAS の字幕を写せなかった：${nameOf(uri)}（${why ?: "空のファイル"}）")
+        return file
     }
 
     /** 写す先（フォルダごとに分ける。字幕のキャッシュの下なので、しばらく使わなければ Subtitles が片付ける） */
