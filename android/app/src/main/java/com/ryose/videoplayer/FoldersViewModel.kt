@@ -260,6 +260,12 @@ class FoldersViewModel(app: Application, private val saved: SavedStateHandle) : 
         refreshFavorites()
     }
 
+    /** ドラッグで並べ替えたお気に入りの順番を保存する */
+    fun reorderFavorites(uris: List<Uri>) {
+        FavoriteFolders(context).reorder(uris)
+        refreshFavorites()
+    }
+
     fun isFavorite(uri: Uri) = FavoriteFolders(context).contains(uri)
 
     fun uriOf(loc: Loc): Uri = when (loc) {

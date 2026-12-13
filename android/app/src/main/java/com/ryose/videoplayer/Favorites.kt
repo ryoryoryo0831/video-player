@@ -57,6 +57,14 @@ class FavoriteFolders(context: Context) {
 
     fun rename(uri: Uri, title: String) = save(all().map { if (it.uri == uri) it.copy(title = title) else it })
 
+    /** [uris] の順に並べ直す（ドラッグで並べ替えたとき）。[uris] に無いものは後ろに元の順で残す */
+    fun reorder(uris: List<Uri>) {
+        val list = all()
+        val byUri = list.associateBy { it.uri }
+        val ordered = uris.mapNotNull { byUri[it] }.distinct()
+        save(ordered + list.filterNot { it in ordered })
+    }
+
     /** [uri] を [to] 番目（0 から）へ動かす（フォルダタブの一番上に並ぶ順） */
     fun move(uri: Uri, to: Int) {
         val list = all()

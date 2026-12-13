@@ -127,6 +127,9 @@ class MediaAdapter(
     /** 設定するとつまみを表示し、触ったときに呼ばれる（プレイリストの並べ替え用） */
     var dragListener: ((RecyclerView.ViewHolder) -> Unit)? = null
 
+    /** 設定すると、行の長押しで先に呼ばれる。true を返すとメニューを出さない（フォルダタブのお気に入りのドラッグ用） */
+    var longPressHandler: ((RecyclerView.ViewHolder) -> Boolean)? = null
+
     fun move(from: Int, to: Int) {
         if (from !in data.indices || to !in data.indices) return
         data.add(to, data.removeAt(from))
@@ -257,7 +260,8 @@ class MediaAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         holder.itemView.setOnClickListener { onClick(holder.bindingAdapterPosition) }
         holder.itemView.setOnLongClickListener {
-            onLongClick(holder.bindingAdapterPosition)
+            // 指での長押しだけ、画面が横取りできる（お気に入りのドラッグ。︙ボタン・リモコンのメニューボタンはメニューのまま）
+            if (longPressHandler?.invoke(holder) != true) onLongClick(holder.bindingAdapterPosition)
             true
         }
         // テレビのリモコンのメニューボタン（≡）でも、長押しと同じメニューを出す

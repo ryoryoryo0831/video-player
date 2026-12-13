@@ -260,7 +260,10 @@ abstract class BaseListFragment : Fragment(R.layout.fragment_list) {
     /** 行に︙ボタンを出すか（メニューを作るのが重い画面は、軽い判定に上書きする） */
     protected open fun hasExtraActions(row: Row): Boolean = extraActions(row).isNotEmpty()
 
-    private fun onRowLongClick(position: Int) {
+    private fun onRowLongClick(position: Int) = showRowMenu(position)
+
+    /** 行のメニュー（長押し・︙ボタン・リモコンのメニューボタンと同じもの） */
+    protected fun showRowMenu(position: Int) {
         val row = adapter.rows.getOrNull(position) ?: return
         val ctx = requireContext()
         val actions = mutableListOf<SheetItem>()

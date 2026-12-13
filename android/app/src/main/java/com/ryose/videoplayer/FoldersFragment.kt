@@ -46,6 +46,85 @@ class FoldersFragment : BaseListFragment() {
     /** 画面に戻ってきたが、再生サービス（ログインの確認のダイアログ）につながるのを待っている */
     private var visiblePending = false
 
+    // ---------- お気に入りのドラッグ ----------
+
+    /** ドラッグしている途中（途中で一覧が届いても描き直さない。終わってから描く） */
+    private var dragging = false
+    /** ドラッグで実際に並びを変えたか（変えたときだけ保存する） */
+    private var dragMoved = false
+    /** 長押しのあと指を動かしたか（動かさずに離したときだけ、長押しのメニューを出す） */
+    private var fingerMoved = false
+    /** ドラッグの間に届いた一覧（終わってから描く） */
+    private var stateDuringDrag: FoldersViewModel.UiState? = null
+
+    private fun isFavoriteRow(position: Int): Boolean =
+        (adapter.rows.getOrNull(position) as? Row.Folder)?.id?.startsWith("fav:") == true
+
+    /**
+     * 長押しのあと指を動かせばドラッグ、動かさずに離せばメニュー（プレイリストの ItemTouchHelper と同じ仕組み）。
+     * 動かせるのはお気に入りの行の間だけ。テレビは指で動かせないので、メニューの「1 つ上へ」などを使う
+     */
+    private val favoriteDrag = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.Callback() {
+        override fun getMovementFlags(rv: androidx.recyclerview.widget.RecyclerView, vh: androidx.recyclerview.widget.RecyclerView.ViewHolder): Int =
+            if (isFavoriteRow(vh.bindingAdapterPosition)) {
+                makeMovementFlags(androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0)
+            } else 0
+
+        override fun canDropOver(
+            rv: androidx.recyclerview.widget.RecyclerView,
+            current: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+            target: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+        ) = isFavoriteRow(target.bindingAdapterPosition)
+
+        override fun onMove(
+            rv: androidx.recyclerview.widget.RecyclerView,
+            vh: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+            target: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+        ): Boolean {
+            val from = vh.bindingAdapterPosition
+            val to = target.bindingAdapterPosition
+            if (!isFavoriteRow(from) || !isFavoriteRow(to)) return false
+            adapter.move(from, to)
+            dragMoved = true
+            return true
+        }
+
+        override fun onSwiped(vh: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {}
+
+        override fun onChildDraw(
+            c: android.graphics.Canvas,
+            rv: androidx.recyclerview.widget.RecyclerView,
+            vh: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+            dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean,
+        ) {
+            super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+            // 指のぶれ（タッチの遊び）より大きく動かしたら、離してもメニューは出さない（端まで動かして並びが変わらなかったときも）
+            if (dragging && isCurrentlyActive && kotlin.math.abs(dY) > android.view.ViewConfiguration.get(rv.context).scaledTouchSlop) {
+                fingerMoved = true
+            }
+        }
+
+        // 長押しの判定は行の長押し（MediaAdapter.longPressHandler）で行い、そこから startDrag する
+        override fun isLongPressDragEnabled() = false
+
+        override fun clearView(rv: androidx.recyclerview.widget.RecyclerView, vh: androidx.recyclerview.widget.RecyclerView.ViewHolder) {
+            super.clearView(rv, vh)
+            if (!dragging) return
+            dragging = false
+            val position = vh.bindingAdapterPosition
+            if (dragMoved) {
+                // 並べ替えた順番で保存する（保存した一覧が届くので、表示はそれで合う）
+                vm.reorderFavorites(adapter.rows.mapNotNull { r ->
+                    (r as? Row.Folder)?.id?.takeIf { it.startsWith("fav:") }?.removePrefix("fav:")?.toUri()
+                })
+            } else if (!fingerMoved) {
+                // 動かさずに離した：今までの長押しと同じメニュー
+                showRowMenu(position)
+            }
+            stateDuringDrag?.let { stateDuringDrag = null; render(it) }
+        }
+    })
+
     // ログインの確認などのダイアログと、ネットワークのフォルダをまとめて再生するときは、再生サービスの VLC を使う
     private var svc: PlaybackService? = null
     private lateinit var connection: PlaybackConnection
@@ -62,6 +141,15 @@ class FoldersFragment : BaseListFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        favoriteDrag.attachToRecyclerView(list)
+        adapter.longPressHandler = handler@{ vh ->
+            if (AppSettings.isTv(requireContext()) || !isFavoriteRow(vh.bindingAdapterPosition)) return@handler false
+            dragging = true
+            dragMoved = false
+            fingerMoved = false
+            favoriteDrag.startDrag(vh)
+            true
+        }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
         requireActivity().addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
         connection = PlaybackConnection(requireContext(), autoCreate = true, onConnected = { s ->
@@ -127,6 +215,10 @@ class FoldersFragment : BaseListFragment() {
     // ---------- 表示 ----------
 
     private fun render(s: FoldersViewModel.UiState) {
+        if (dragging) {
+            stateDuringDrag = s
+            return
+        }
         backCallback.isEnabled = isResumed && s.stack.isNotEmpty()
         if (shownLocKey != s.locKey) {
             shownLocKey = s.locKey
