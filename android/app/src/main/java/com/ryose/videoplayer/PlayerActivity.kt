@@ -304,7 +304,7 @@ class PlayerActivity : AppCompatActivity() {
         titleView = findViewById(R.id.titleView)
         seekBar = findViewById(R.id.seekBar)
         dvdPad = DvdPad(findViewById(R.id.dvdPad), handler, { svc }, { inPip || locked })
-        trackMenus = TrackMenus(this, { svc }, { openInnerScreen { pickSubtitle.launch(arrayOf("*/*")) } }, { showInfo(it) })
+        trackMenus = TrackMenus(this, { svc }, { pickSubtitleFile() }, { showInfo(it) })
         abBar = AbRepeatBar(
             findViewById(R.id.abPanel),
             findViewById<AbRangeView>(R.id.abRange).also { it.seekBar = seekBar },
@@ -761,6 +761,24 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // ---------- 字幕・音声トラック ----------
+
+    /** 「字幕ファイルを追加」：NAS の動画なら、動画のあるフォルダから選ぶメニュー。それ以外は Android のファイル選択 */
+    private fun pickSubtitleFile() {
+        val item = svc?.currentItem
+        val folder = item?.let { NetSubtitles.folderOf(it) }
+        if (item == null || folder == null) return pickSubtitleFromPhone()
+        lifecycleScope.launch {
+            val (options, base) = withContext(Dispatchers.IO) {
+                val store = ServerStore(this@PlayerActivity)
+                store.optionsFor(item.uri) to NetSubtitlePicker.baseFor(store, folder)
+            }
+            NetSubtitlePicker(
+                this@PlayerActivity, { svc }, item, options, base, { pickSubtitleFromPhone() }, { text, autoHide -> showInfo(text, autoHide) },
+            ).show(folder)
+        }
+    }
+
+    private fun pickSubtitleFromPhone() = openInnerScreen { pickSubtitle.launch(arrayOf("*/*")) }
 
     private fun addSubtitleFromUri(uri: Uri) {
         lifecycleScope.launch {

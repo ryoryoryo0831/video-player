@@ -9,6 +9,25 @@ class NetPathRulesTest {
     private val fav = "smb://LS210D452/share/0_%E5%85%B1%E9%80%9A/%E3%82%A2%E3%83%8B%E3%83%A1"
 
     @Test
+    fun 一つ上のフォルダ() {
+        assertEquals(fav, NetPathRules.parentOf("$fav/a%20b.mkv"))
+        assertEquals("smb://LS210D452/share", NetPathRules.parentOf("smb://LS210D452/share/a.mkv"))
+        assertEquals("smb://LS210D452/", NetPathRules.parentOf("smb://LS210D452/share"))
+        assertEquals("smb://LS210D452/", NetPathRules.parentOf("smb://LS210D452/share/"))
+        assertEquals("ftp://user@pc:2121/sub", NetPathRules.parentOf("ftp://user@pc:2121/sub/x.srt"))
+    }
+
+    @Test
+    fun 一つ上が無い_分からないときはnull() {
+        assertNull(NetPathRules.parentOf("smb://LS210D452/"))
+        assertNull(NetPathRules.parentOf("smb://LS210D452"))
+        assertNull(NetPathRules.parentOf("upnp://192.168.0.2/abc/def"))
+        assertNull(NetPathRules.parentOf("https://example.com/a.mp4"))
+        assertNull(NetPathRules.parentOf("smb:///share/a.mkv"))
+        assertNull(NetPathRules.parentOf("/sdcard/a.mkv"))
+    }
+
+    @Test
     fun サーバーが分からなければホスト名から始める() {
         assertEquals(
             listOf(

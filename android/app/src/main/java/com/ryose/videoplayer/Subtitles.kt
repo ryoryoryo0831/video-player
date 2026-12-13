@@ -59,18 +59,35 @@ object Subtitles {
     fun findFor(videoPath: String): List<File> {
         val video = File(videoPath)
         val dir = video.parentFile ?: return emptyList()
-        val base = video.nameWithoutExtension.lowercase()
-        val found = dir.listFiles { f ->
-            if (!f.isFile || f.extension.lowercase() !in ALL_EXT) return@listFiles false
+        val files = dir.listFiles { f -> f.isFile } ?: return emptyList()
+        val byName = files.associateBy { it.name }
+        return matchNames(video.name, files.map { it.name }).mapNotNull { byName[it] }
+    }
+
+    /**
+     * [names]（同じフォルダにあるファイルの名前）から、動画 [videoName] と同じ名前の字幕を選ぶ。日本語らしいものを先頭に。
+     * NAS の動画でも同じ決まりで選ぶため、ファイルではなく名前だけで判断する
+     */
+    fun matchNames(videoName: String, names: List<String>): List<String> {
+        val base = videoName.substringBeforeLast('.').lowercase()
+        val found = names.filter { name ->
+            if (!isSubtitleName(name)) return@filter false
             // movie.srt / movie.ja.srt は対象。movie2.srt のように別の動画の字幕は対象外
-            val stem = f.nameWithoutExtension.lowercase()
+            val stem = name.substringBeforeLast('.').lowercase()
             stem == base || stem.startsWith("$base.")
-        } ?: return emptyList()
+        }
         // VobSub は .idx を読めば .sub も一緒に読まれるので .sub 単体は除く
-        val idxBases = found.filter { it.extension.equals("idx", true) }.map { it.nameWithoutExtension }
+        val idxBases = found.filter { it.endsWith(".idx", true) }.map { it.substringBeforeLast('.') }
         return found
-            .filterNot { it.extension.equals("sub", true) && it.nameWithoutExtension in idxBases }
-            .sortedWith(compareByDescending<File> { languageScore(it.name) }.thenBy { it.name.length })
+            .filterNot { it.endsWith(".sub", true) && it.substringBeforeLast('.') in idxBases }
+            .sortedWith(compareByDescending<String> { languageScore(it) }.thenBy { it.length })
+    }
+
+    /** VobSub の .idx と一緒に要る .sub の名前（[names] にあれば） */
+    fun vobSubPartner(idxName: String, names: List<String>): String? {
+        if (!idxName.endsWith(".idx", true)) return null
+        val stem = idxName.substringBeforeLast('.')
+        return names.firstOrNull { it.endsWith(".sub", true) && it.substringBeforeLast('.') == stem }
     }
 
     private fun languageScore(name: String): Int {

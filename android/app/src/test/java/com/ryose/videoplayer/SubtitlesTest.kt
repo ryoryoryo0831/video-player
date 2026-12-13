@@ -54,6 +54,21 @@ class SubtitlesTest {
     }
 
     @Test
+    fun 名前だけでも同じ決まりで選ぶ() {
+        val names = listOf("第1話.mkv", "第1話.en.srt", "第1話.ja.ass", "第10話.srt", "第1話.txt", "第1話.idx", "第1話.sub")
+        assertEquals(listOf("第1話.ja.ass", "第1話.idx", "第1話.en.srt"), Subtitles.matchNames("第1話.mkv", names))
+        assertEquals(emptyList<String>(), Subtitles.matchNames("第2話.mkv", names))
+    }
+
+    @Test
+    fun VobSubのidxにはsubを添える() {
+        val names = listOf("a.idx", "a.sub", "b.sub")
+        assertEquals("a.sub", Subtitles.vobSubPartner("a.idx", names))
+        assertNull(Subtitles.vobSubPartner("c.idx", names))
+        assertNull(Subtitles.vobSubPartner("a.srt", names))
+    }
+
+    @Test
     fun 字幕の拡張子を判定する() {
         assertTrue(Subtitles.isSubtitleName("x.SRT"))
         assertTrue(Subtitles.isSubtitleName("x.ass"))

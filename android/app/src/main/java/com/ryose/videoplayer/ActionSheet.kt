@@ -31,6 +31,8 @@ data class SheetItem(
     val menu: (() -> Unit)? = null,
     /** false の行は押せない（「探しています…」のような案内の行） */
     val enabled: Boolean = true,
+    /** true の行は押してもメニューを閉じない（フォルダを移るときに中身を [ActionSheet.update] で差し替えるなど） */
+    val keepOpen: Boolean = false,
     val action: () -> Unit,
 )
 
@@ -95,6 +97,12 @@ class ActionSheet private constructor(
         this.subtitle = subtitle
         buildEntries()
         adapter.notifyDataSetChanged()
+        // テレビのリモコンで選んでいた行が消えたら、先頭の行を選ぶ（どこも選ばれていないと操作できなくなるため）
+        list.post {
+            if (list.findFocus() != null) return@post
+            val first = entries.indexOfFirst { it is Entry.Row && it.item.enabled }
+            if (first >= 0) list.layoutManager?.findViewByPosition(first)?.requestFocus()
+        }
     }
 
     fun dismiss() = dialog.dismiss()
@@ -197,7 +205,7 @@ class ActionSheet private constructor(
             if (item.enabled) {
                 setBackgroundResource(ripple)
                 setOnClickListener {
-                    dialog.dismiss()
+                    if (!item.keepOpen) dialog.dismiss()
                     item.action()
                 }
             } else {

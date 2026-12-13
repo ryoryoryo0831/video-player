@@ -31,8 +31,8 @@ class TrackMenus(
                 SheetItem(R.drawable.ic_add, "字幕ファイルを追加") { pickSubtitle() },
                 SheetItem(R.drawable.ic_timer, "タイミング調整", "現在 ${formatDelay(s.spuDelay)}") { showDelayDialog(subtitle = true) },
             ) + listOfNotNull(
-                // 隣にある字幕ファイルが文字化けしたとき
-                if (s.currentItem?.path != null) SheetItem(
+                // 隣にある字幕ファイル（NAS の動画なら、自動で読み込んだ字幕）が文字化けしたとき
+                if (s.currentItem?.path != null || s.hasNetSubtitles()) SheetItem(
                     R.drawable.ic_edit, "文字化けを直す（文字コード）",
                     Subtitles.CHARSETS.firstOrNull { it.second == s.subtitleCharset() }?.first ?: "自動",
                 ) { showCharsets() } else null,

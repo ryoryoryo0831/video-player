@@ -51,6 +51,24 @@ object NetPathRules {
         return steps
     }
 
+    /**
+     * ファイル（またはフォルダ）の一つ上のフォルダの URL。「smb://nas/動画/a.mkv」→「smb://nas/動画」、「smb://nas/動画」→「smb://nas/」。
+     * サーバーそのもの・階層が分からない URL なら null
+     */
+    fun parentOf(uri: String): String? {
+        val schemeEnd = uri.indexOf("://")
+        if (schemeEnd <= 0) return null
+        val scheme = uri.substring(0, schemeEnd).lowercase()
+        if (scheme !in HIERARCHICAL || '?' in uri || '#' in uri) return null
+        val afterScheme = schemeEnd + 3
+        val pathStart = uri.indexOf('/', afterScheme).let { if (it < 0) uri.length else it }
+        if (pathStart == afterScheme) return null
+        val segments = uri.substring(pathStart).split('/').filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return null
+        val root = uri.substring(0, pathStart)
+        return if (segments.size == 1) "$root/" else root + "/" + segments.dropLast(1).joinToString("/")
+    }
+
     /** 「user@host:445」→「host」、「[fe80::1]」→「fe80::1」 */
     fun hostOf(authority: String): String {
         val noUser = authority.substringAfterLast('@')

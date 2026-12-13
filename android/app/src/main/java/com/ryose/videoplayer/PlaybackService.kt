@@ -1757,7 +1757,40 @@ class PlaybackService : Service() {
             (manual + auto).forEachIndexed { i, f ->
                 player.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), i == 0)
             }
+            if (path == null) loadNetSubtitles(item, gen, charset, selectFirst = manual.isEmpty())
         }
+    }
+
+    /** NAS の動画で、同じ名前の字幕が見つかったか（「文字化けを直す」を出すため） */
+    private val netSubtitleFound = mutableSetOf<String>()
+
+    fun hasNetSubtitles(): Boolean = currentItem?.let { it.key in netSubtitleFound } == true
+
+    /**
+     * NAS の動画と同じフォルダにある、同じ名前の字幕（movie.srt・movie.ja.srt）を写して読み込む。
+     * フォルダを読む・写すのに少し時間がかかるので、再生は先に始めておき、あとから字幕を足す
+     */
+    private suspend fun loadNetSubtitles(item: PlaylistItem, gen: Int, charset: String?, selectFirst: Boolean) {
+        val folder = NetSubtitles.folderOf(item) ?: return
+        val options = withContext(Dispatchers.IO) { ServerStore(this@PlaybackService).optionsFor(item.uri) }
+        if (gen != playGeneration) return
+        val entries = NetSubtitles.list(libVLC, folder, options) ?: return
+        val files = entries.filterNot { it.isFolder }
+        val names = Subtitles.matchNames(NetSubtitles.nameOf(item.uri), files.map { it.name }).take(NetSubtitles.AUTO_LIMIT)
+        if (names.isEmpty()) return
+        netSubtitleFound += item.key
+        var first = selectFirst
+        var loaded = 0
+        for (name in names) {
+            if (gen != playGeneration) return
+            val entry = files.first { it.name == name }
+            val file = NetSubtitles.fetch(this, folder, entry, files, options, charset) ?: continue
+            if (gen != playGeneration) return
+            player.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(file), first)
+            first = false
+            loaded++
+        }
+        PlaybackLog.add("NAS の字幕を読み込んだ：${loaded}／${names.size} 件（${names.joinToString("、")}）")
     }
 
     fun addSubtitle(file: File) {
