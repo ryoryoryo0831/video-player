@@ -57,6 +57,14 @@ class FavoriteFolders(context: Context) {
 
     fun rename(uri: Uri, title: String) = save(all().map { if (it.uri == uri) it.copy(title = title) else it })
 
+    /** [uri] を [to] 番目（0 から）へ動かす（フォルダタブの一番上に並ぶ順） */
+    fun move(uri: Uri, to: Int) {
+        val list = all()
+        val from = list.indexOfFirst { it.uri == uri }
+        if (from < 0 || to !in list.indices || from == to) return
+        save(list.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
     /** 追加・削除を切り替える。追加したら true */
     fun toggle(uri: Uri, title: String): Boolean {
         return if (contains(uri)) {

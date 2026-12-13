@@ -168,9 +168,6 @@ class FoldersFragment : BaseListFragment() {
         if (state != null) list.layoutManager?.onRestoreInstanceState(state) else list.scrollToPosition(0)
     }
 
-    // 中に入っているときは、上のバーに場所を表示する
-    override fun subtitle(): String? = if (vm.state.value.stack.isEmpty()) "ストレージとネットワーク" else null
-
     /** 「トップ › 内部共有ストレージ › Movies」のような場所の表示。タップでその階層へ戻る */
     private fun renderPath(s: FoldersViewModel.UiState) {
         val view = view ?: return
@@ -318,6 +315,27 @@ class FoldersFragment : BaseListFragment() {
         requireActivity().invalidateOptionsMenu()
     }
 
+    /**
+     * お気に入りの「1 つ上へ・1 つ下へ・先頭へ・最後へ」（プレイリストと同じ形。テレビのリモコンでも並べ替えられるように）。
+     * お気に入りが 1 つだけなら出さない
+     */
+    private fun moveFavoriteItems(uri: Uri): List<SheetItem> {
+        val list = FavoriteFolders(requireContext()).all()
+        val position = list.indexOfFirst { it.uri == uri }
+        val last = list.lastIndex
+        if (position < 0 || last < 1) return emptyList()
+        return buildList {
+            if (position > 0) {
+                add(SheetItem(R.drawable.ic_expand_less, "1 つ上へ") { vm.moveFavorite(uri, position - 1) })
+                if (position > 1) add(SheetItem(R.drawable.ic_expand_less, "先頭へ") { vm.moveFavorite(uri, 0) })
+            }
+            if (position < last) {
+                add(SheetItem(R.drawable.ic_expand_more, "1 つ下へ") { vm.moveFavorite(uri, position + 1) })
+                if (position < last - 1) add(SheetItem(R.drawable.ic_expand_more, "最後へ") { vm.moveFavorite(uri, last) })
+            }
+        }
+    }
+
     private fun favoriteItem(uri: Uri, title: String): SheetItem {
         val fav = vm.isFavorite(uri)
         return SheetItem(
@@ -387,7 +405,7 @@ class FoldersFragment : BaseListFragment() {
                         }
                     },
                     SheetItem(R.drawable.ic_star_border, "お気に入りから外す") { toggleFavorite(uri, row.name) },
-                )
+                ) + moveFavoriteItems(uri)
             }
             id != null && id.startsWith("server:") -> {
                 val store = ServerStore(requireContext())

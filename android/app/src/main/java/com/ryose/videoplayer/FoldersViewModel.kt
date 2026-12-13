@@ -254,6 +254,12 @@ class FoldersViewModel(app: Application, private val saved: SavedStateHandle) : 
         refreshFavorites()
     }
 
+    /** お気に入りの [uri] を [to] 番目（0 から）へ動かす */
+    fun moveFavorite(uri: Uri, to: Int) {
+        FavoriteFolders(context).move(uri, to)
+        refreshFavorites()
+    }
+
     fun isFavorite(uri: Uri) = FavoriteFolders(context).contains(uri)
 
     fun uriOf(loc: Loc): Uri = when (loc) {

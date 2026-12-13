@@ -198,4 +198,9 @@
         <item name="android:scaleType">fitCenter</item>
         <item name="tint">?attr/colorOnSurface</item>
     </style>
+
+    <!-- 上の帯の 2 行目（「125 本の動画」など）。1 行目の「Orbit」より小さく控えめにして、文字を大きくした端末でも詰まって見えないように -->
+    <style name="TextAppearance.Orbit.ToolbarSubtitle" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
 </resources>
